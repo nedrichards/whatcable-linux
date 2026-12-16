@@ -11,7 +11,12 @@ build_tool() {
     local name=$1 url=$2 digest=$3
     shift 3
     local archive="$directory/$name.archive"
-    curl --fail --location --silent --show-error --max-time 60 "$url" -o "$archive"
+    # Public source mirrors can briefly stall on hosted runners. Retry transient
+    # transfer failures while keeping the inputs pinned and checksum-verified.
+    curl --fail --location --silent --show-error \
+        --connect-timeout 20 --max-time 60 \
+        --retry 4 --retry-delay 2 --retry-max-time 240 \
+        "$url" -o "$archive"
     printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
     mkdir "$directory/$name"
     tar -xf "$archive" --strip-components=1 -C "$directory/$name"

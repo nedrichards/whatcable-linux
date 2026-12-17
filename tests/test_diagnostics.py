@@ -57,7 +57,10 @@ def test_link_fields_and_explicit_usb_association(tmp_path, linked):
     write(router / "rx_speed", "20.0 Gb/s")
     write(router / "tx_lanes", "2")
     write(tmp_path / "usb" / "1-1" / "speed", "10000")
+    partner = tmp_path / "typec/port0/port0-partner"
+    write(partner / "usb_mode", "[usb3]")
     if linked:
+        (tmp_path / "usb/1-1/typec").symlink_to(partner)
         (router / "port1").mkdir()
         (tmp_path / "usb" / "1-1" / "usb4_port").symlink_to(router / "port1")
     report = scan_system(
@@ -67,6 +70,7 @@ def test_link_fields_and_explicit_usb_association(tmp_path, linked):
         chrome_ec_device=tmp_path / "ec-device", acpi_root=tmp_path / "acpi",
         usb4_debug_root=tmp_path / "never-read",
     )
+    assert report.typec_ports[0].partner.usb_speeds_mbps == ({"1-1": "10000"} if linked else {})
     device = report.advanced_devices[0]
     assert device.negotiated_link.tx_speed == "20.0 Gb/s"
     assert device.negotiated_link.tx_lanes == "2"

@@ -95,7 +95,7 @@ def summarize_usb_device(device: UsbDevice) -> str:
     name = usb_device_name(device)
     bits = []
     if device.speed:
-        bits.append(_speed_label(device.speed))
+        bits.append(usb_speed_label(device.speed))
     if device.version:
         bits.append(f"USB {device.version}")
     if device.driver:
@@ -114,7 +114,7 @@ def usb_device_bullets(device: UsbDevice) -> list[str]:
     if device.product:
         bullets.append(f"Product: {device.product}")
     if device.speed:
-        bullets.append(f"Negotiated speed: {_speed_label(device.speed)}")
+        bullets.append(f"Negotiated speed: {usb_speed_label(device.speed)}")
     if device.version:
         bullets.append(f"USB version: {device.version}")
     if device.tx_lanes or device.rx_lanes:
@@ -204,7 +204,7 @@ def _driver_name(path: Path) -> str | None:
         return None
 
 
-def _speed_label(speed: str) -> str:
+def usb_speed_label(speed: str) -> str:
     try:
         mbps = float(speed)
     except ValueError:

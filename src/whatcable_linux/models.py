@@ -40,12 +40,24 @@ class TypeCPort:
     cable: TypeCCable | None = None
     plug: TypeCPlug | None = None
     source_capabilities: list[PowerOption] = field(default_factory=list)
+    power_delivery: list[PowerDelivery] = field(default_factory=list)
+    alt_modes: list[TypeCAltMode] = field(default_factory=list)
+    usb_capability: list[str] = field(default_factory=list)
+    default_usb_mode: str | None = None
+    power_operation_mode: str | None = None
+    orientation: str | None = None
+    vconn_source: str | None = None
+    usb_typec_revision: str | None = None
 
 
 @dataclass(frozen=True)
 class TypeCPartner:
     name: str
     sysfs_path: str
+    usb_speeds_mbps: dict[str, str] = field(default_factory=dict)
+    usb_modes: list[str] = field(default_factory=list)
+    active_usb_mode: str | None = None
+    usb_power_delivery_revision: str | None = None
     accessory_mode: str | None = None
     supports_usb_power_delivery: bool | None = None
     identity: Identity | None = None
@@ -57,6 +69,8 @@ class TypeCPartner:
 class TypeCAltMode:
     name: str
     sysfs_path: str
+    priority: int | None = None
+    supported_roles: str | None = None
     description: str | None = None
     svid: int | None = None
     mode: int | None = None
@@ -79,6 +93,7 @@ class TypeCAltMode:
 class TypeCCable:
     name: str
     sysfs_path: str
+    usb_power_delivery_revision: str | None = None
     cable_type: str | None = None
     active: bool | None = None
     identity: Identity | None = None
@@ -128,6 +143,37 @@ class PowerOption:
         if self.max_current_ma is None:
             return f"{self.volts_label} ({self.watts_label})"
         return f"{self.volts_label} @ {self.amps_label} ({self.watts_label})"
+
+
+@dataclass(frozen=True)
+class SinkRequirement:
+    supply_type: str
+    voltage_mv: int
+    min_voltage_mv: int | None = None
+    operational_current_ma: int | None = None
+    operational_power_mw: int | None = None
+    max_current_ma: int | None = None
+
+    @property
+    def detail_label(self) -> str:
+        voltage = f"{self.voltage_mv / 1000:g}V"
+        if self.min_voltage_mv:
+            voltage = f"{self.min_voltage_mv / 1000:g}–{voltage}"
+        if self.operational_power_mw:
+            return f"{voltage} at {self.operational_power_mw / 1000:g}W"
+        if self.operational_current_ma:
+            return f"{voltage} at {self.operational_current_ma / 1000:g}A"
+        return f"{voltage} up to {self.max_current_ma / 1000:g}A"
+
+
+@dataclass(frozen=True)
+class PowerDelivery:
+    name: str
+    owner: str
+    revision: str | None
+    version: str | None
+    source_capabilities: list[PowerOption]
+    sink_capabilities: list[SinkRequirement]
 
 
 @dataclass(frozen=True)
@@ -192,6 +238,7 @@ class AdvancedDevice:
     summary: str | None = None
     properties: dict[str, str] = field(default_factory=dict)
     raw: dict[str, str] = field(default_factory=dict)
+    power_delivery: PowerDelivery | None = None
     negotiated_link: NegotiatedLink | None = None
 
 

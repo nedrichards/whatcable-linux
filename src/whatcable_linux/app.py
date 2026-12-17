@@ -22,8 +22,8 @@ from .chrome_ec import (
 from .naming import usb_class_label
 from .pd import decode_cable_vdo, decode_id_header
 from .report import scan_system
-from .summary import summarize_port
-from .usb_sysfs import is_root_hub, summarize_usb_device, usb_device_bullets, usb_device_name
+from .summary import connection_details, pd_details, pd_title, summarize_port
+from .usb_sysfs import is_root_hub, summarize_usb_device, usb_device_bullets, usb_device_name, usb_speed_label
 
 gi.require_version("Adw", "1")
 gi.require_version("Gtk", "4.0")
@@ -255,10 +255,16 @@ class WhatCableApplication(Adw.Application):
         ]
         self.details.append(_metric_grid(metrics))
 
+        details = connection_details(port)
+        if details:
+            connection = Adw.PreferencesGroup(title="Connection Details")
+            for title, value in details:
+                connection.add(_row(title, value))
+            self.details.append(connection)
         if port.partner and port.partner.alt_modes:
             self.details.append(_altmode_group(port))
-        if port.source_capabilities:
-            self.details.append(_power_delivery_group(port))
+        for record in port.power_delivery:
+            self.details.append(_power_delivery_group(record))
         if port.partner:
             self.details.append(_partner_group(port.partner))
         if port.cable:
@@ -290,7 +296,7 @@ class WhatCableApplication(Adw.Application):
         self.details.append(_hero("drive-harddisk-symbolic", "usb", title, subtitle, chips))
 
         metrics = [
-            ("Speed", _speed_label(device.speed) if device.speed else "Unknown"),
+            ("Speed", usb_speed_label(device.speed) if device.speed else "Unknown"),
             ("USB", device.version or "Unknown"),
             ("Power", device.max_power or "Not exposed"),
             ("Interfaces", str(len(device.interfaces))),
@@ -623,28 +629,22 @@ def _altmode_group(port) -> Adw.PreferencesGroup:
     return group
 
 
-def _power_delivery_group(port) -> Adw.PreferencesGroup:
-    best = max(port.source_capabilities, key=lambda option: option.max_power_mw)
+def _power_delivery_group(record) -> Adw.PreferencesGroup:
     group = Adw.PreferencesGroup(
-        title="Power Delivery",
-        description=(
-            f"Maximum advertised output: {best.watts_label}. "
-            "The negotiated power may be lower."
-        ),
+        title=f"Power Delivery · {pd_title(record)}",
+        description="Advertised power options. Actual power draw may differ.",
     )
-    for option in port.source_capabilities:
-        supply = option.supply_type.replace("_", " ").title()
+    for option in record.source_capabilities:
         detail = option.volts_label
         if option.max_current_ma is not None:
             detail += f" @ {option.amps_label}"
-        row = _plain_row(title=supply, subtitle=detail)
-        icon = Gtk.Image.new_from_icon_name("battery-level-100-charged-symbolic")
-        icon.add_css_class("dim-label")
-        row.add_prefix(icon)
+        row = _plain_row(title="Offers · " + option.supply_type.replace("_", " "), subtitle=detail)
         badge = Gtk.Label(label=option.watts_label)
         badge.add_css_class("power-badge")
         row.add_suffix(badge)
         group.add(row)
+    for title, value in pd_details(record, include_offers=False):
+        group.add(_row(title, value))
     return group
 
 
@@ -828,16 +828,6 @@ def _empty_state() -> Adw.StatusPage:
         description="This system did not report Type-C ports or USB devices through sysfs.",
     )
     return page
-
-
-def _speed_label(speed: str) -> str:
-    try:
-        mbps = float(speed)
-    except ValueError:
-        return speed
-    if mbps >= 1000:
-        return f"{mbps / 1000:g} Gbps"
-    return f"{mbps:g} Mbps"
 
 
 def _clear_listbox(listbox: Gtk.ListBox) -> None:

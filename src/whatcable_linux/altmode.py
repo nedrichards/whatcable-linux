@@ -3,7 +3,7 @@ from __future__ import annotations
 from enum import Enum
 
 from .models import TypeCAltMode, TypeCPort
-from .pd import decode_cable_vdo, decode_id_header
+from .pd import decode_cable_vdo, decode_id_header, parse_int
 
 
 DISPLAYPORT_SVID = 0xFF01
@@ -56,8 +56,12 @@ def cable_altmode_compatibility(
     if product_type == 4:  # Active cable
         # If plug modes exist but the partner SVID is unavailable, we cannot
         # tell whether one is the corresponding SOP' mode.
-        if altmode.svid is None and port.plug and port.plug.alt_modes:
-            return CableAltModeCompatibility.UNKNOWN
+        if port.plug:
+            count = parse_int(port.plug.raw.get("number_of_alternate_modes"))
+            if count != len(port.plug.alt_modes) or any(mode.svid is None for mode in port.plug.alt_modes):
+                return CableAltModeCompatibility.UNKNOWN
+            if altmode.svid is None and port.plug.alt_modes:
+                return CableAltModeCompatibility.UNKNOWN
         return CableAltModeCompatibility.UNSUPPORTED
     return CableAltModeCompatibility.UNKNOWN
 

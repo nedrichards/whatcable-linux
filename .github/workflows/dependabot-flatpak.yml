@@ -20,9 +20,7 @@ jobs:
       github.event.workflow_run.actor.login == 'dependabot[bot]' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       startsWith(github.event.workflow_run.head_branch, 'dependabot/pip/')
-    permissions:
-      actions: write
-      contents: write
+    environment: dependabot-source-updater
     runs-on: ubuntu-latest
     steps:
       - name: Check out trusted generator
@@ -37,12 +35,17 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           path: update
+          persist-credentials: false
+          sparse-checkout: |
+            requirements-dev.txt
+            build-aux/com.nedrichards.WhatCable.Devel.json
+          sparse-checkout-cone-mode: false
 
       - name: Synchronize Flatpak pytest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        id: sync
         run: |
+          # Treat the checked-out paths as data, and reject symlinks.
+          test "$(git -C update ls-tree HEAD -- requirements-dev.txt build-aux/com.nedrichards.WhatCable.Devel.json | grep -c '^100644 blob ')" -eq 2
           python3 trusted/scripts/ci/dependency-health.py \
             update/build-aux/com.nedrichards.WhatCable.Devel.json \
             --sync-pytest update/requirements-dev.txt
@@ -56,13 +59,26 @@ jobs:
           git -C update config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git -C update add -- build-aux/com.nedrichards.WhatCable.Devel.json
           git -C update commit -m 'chore(deps): synchronize Flatpak pytest'
-          git -C update push origin "HEAD:${TARGET_BRANCH}"
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
 
-      - name: Validate repaired Dependabot branch
+      - name: Get a repository-scoped updater token
+        id: updater-token
+        if: steps.sync.outputs.changed == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.DEPENDABOT_UPDATER_CLIENT_ID }}
+          private-key: ${{ secrets.DEPENDABOT_UPDATER_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Push generated sources
+        if: steps.sync.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.updater-token.outputs.token }}
           TARGET_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        # A fast-forward push preserves newer Dependabot updates and starts normal PR checks.
         run: |
-          gh workflow run flatpak.yml --repo "$GITHUB_REPOSITORY" --ref "${TARGET_BRANCH}"
-          gh workflow run source.yml --repo "$GITHUB_REPOSITORY" --ref "${TARGET_BRANCH}"
+          git -C update -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "HEAD:refs/heads/$TARGET_BRANCH"
     timeout-minutes: 30
